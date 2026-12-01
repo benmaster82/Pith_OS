@@ -9,6 +9,14 @@ mb2_header:
     dd -(0xe85250d6+mb2_end-mb2_header)
     dw 5,1                    ; optional framebuffer request
     dd 20,1024,768,32
+%ifdef EFI_NET
+align 8
+    dw 7,1                    ; keep the UEFI boot services: firmware network driver
+    dd 8
+    dw 9,1                    ; 64-bit entry point under UEFI
+    dd 12
+    dd efi_entry
+%endif
 align 8
     dw 0,0
     dd 8
@@ -17,7 +25,7 @@ mb2_end:
 section .text
 global boot_start
 global boot_info, boot_magic, pml4, page_directories, idt_pointer
-global ap_trampoline_start, ap_trampoline_end
+global ap_trampoline_start, ap_trampoline_end, efi_mode
 extern __bss_start, __bss_end, os_entry, write_all, exit, ap_entry, normalize_boot
 boot_start:
     cli
@@ -112,6 +120,63 @@ boot_start:
     mov cr0,eax
     jmp 0x18:long_entry
 
+%ifdef EFI_NET
+; GRUB with the boot services kept: long mode on the firmware's page tables,
+; GDT and IDT, interrupts enabled for its timer. Those stay in place on this
+; processor; only the application processors load ours.
+bits 64
+efi_entry:
+    cld
+    mov r12d,eax
+    mov r13d,ebx
+    mov edi,__bss_start
+    mov ecx,__bss_end
+    sub ecx,edi
+    xor eax,eax
+    rep stosb
+    mov rsp,boot_stack_end
+    mov [boot_info],r13d
+    mov [boot_magic],r12d
+    mov byte [efi_mode],1
+    cmp r12d,0x36d76289
+    jne boot_error64
+    mov rax,cr0
+    and eax,~((1<<2)|(1<<3))  ; EM and TS clear, caching as the firmware set it
+    or eax,1<<1
+    mov cr0,rax
+    mov rax,cr4
+    or eax,(1<<9)|(1<<10)
+    mov cr4,rax
+    fninit
+    ldmxcsr [default_mxcsr]
+    mov eax,1
+    cpuid
+    and ecx,(1<<26)|(1<<28)
+    cmp ecx,(1<<26)|(1<<28)
+    jne .tables
+    mov rax,cr4
+    or eax,1<<18
+    mov cr4,rax
+    xor ecx,ecx
+    xor edx,edx
+    mov eax,7
+    xsetbv
+.tables:
+    call fill_idt              ; for the application processors
+    call normalize_boot
+    call os_entry
+    xor edi,edi
+    jmp exit
+boot_error64:
+    mov dx,0xf4
+    mov eax,0x11
+    out dx,eax
+.halt:
+    hlt
+    jmp .halt
+bits 32
+%endif
+
 boot_error:
     mov dx,0xe9
     mov al,'!'
@@ -135,6 +200,14 @@ long_entry:
     mov rsp,boot_stack_end
     xor ebp,ebp
     ; Catch exceptions before touching model or tokenizer memory.
+    call fill_idt
+    lidt [idt_pointer]
+    call normalize_boot
+    call os_entry
+    xor edi,edi
+    jmp exit
+
+fill_idt:
     mov edi,idt
     mov ecx,256
     mov rax,exception_entry
@@ -151,11 +224,7 @@ long_entry:
     mov dword [rdi+12],0
     add rdi,16
     loop .gate
-    lidt [idt_pointer]
-    call normalize_boot
-    call os_entry
-    xor edi,edi
-    jmp exit
+    ret
 
 exception_entry:
     cli
@@ -168,20 +237,32 @@ exception_entry:
     mov edi,1
     jmp exit
 
-; Copied to conventional RAM at 0x8000 before INIT/SIPI. No stack is used
-; until ap_entry assigns a private stack from the processor's APIC ID.
+; Copied to a page below 1 MiB before INIT/SIPI; it finds its own address
+; from CS, kept in esi since cpuid clobbers ebx. The last three dwords are filled in by smp_init: CR4 paging bits
+; (5-level paging, global pages), the page table root (our tables, or the
+; firmware's under UEFI) and the extra EFER bits. No stack
+; is used until ap_entry assigns a private one from the processor's APIC ID.
 align 16
 ap_trampoline_start:
 bits 16
     cli
     cld
-    xor ax,ax
+    xor esi,esi
+    mov si,cs
+    shl esi,4
+    mov ax,cs
     mov ds,ax
-    lgdt [0x8000+ap_gdt_pointer-ap_trampoline_start]
+    lea eax,[esi+ap_gdt-ap_trampoline_start]
+    mov [ap_gdt_pointer-ap_trampoline_start+2],eax
+    o32 lgdt [ap_gdt_pointer-ap_trampoline_start]
+    lea eax,[esi+ap_protected-ap_trampoline_start]
+    mov [ap_far-ap_trampoline_start],eax
+    mov word [ap_far-ap_trampoline_start+4],0x08
     mov eax,cr0
     or eax,1
     mov cr0,eax
-    jmp dword 0x08:0x8000+ap_protected-ap_trampoline_start
+    db 0x66,0xff,0x2e           ; jmp far dword [ap_far]
+    dw ap_far-ap_trampoline_start
 bits 32
 ap_protected:
     mov ax,0x10
@@ -194,6 +275,7 @@ ap_protected:
     or eax,1<<1
     mov cr0,eax
     mov eax,(1<<5)|(1<<9)|(1<<10)
+    or eax,[esi+ap_cr4-ap_trampoline_start]
     mov cr4,eax
     fninit
     ldmxcsr [default_mxcsr]
@@ -210,23 +292,39 @@ ap_protected:
     mov eax,7
     xsetbv
 .paging:
-    mov eax,pml4
+    mov eax,[esi+ap_cr3-ap_trampoline_start]
     mov cr3,eax
     mov ecx,0xc0000080
     rdmsr
-    or eax,1<<8
+    or eax,[esi+ap_efer-ap_trampoline_start]
     wrmsr
     mov eax,cr0
     or eax,1<<31
     mov cr0,eax
-    jmp 0x18:0x8000+ap_long-ap_trampoline_start
+    lea eax,[esi+ap_long-ap_trampoline_start]
+    mov [esi+ap_far-ap_trampoline_start],eax
+    mov word [esi+ap_far-ap_trampoline_start+4],0x18
+    jmp far [esi+ap_far-ap_trampoline_start]
 bits 64
 ap_long:
     mov rax,ap_entry
     jmp rax
+align 8
+ap_gdt:
+    dq 0,0x00cf9a000000ffff,0x00cf92000000ffff,0x00af9a000000ffff
 ap_gdt_pointer:
-    dw gdt_end-gdt-1
-    dd gdt
+    dw 31
+    dd 0
+    dw 0
+ap_far:
+    dd 0
+    dw 0,0
+ap_cr4:
+    dd 0
+ap_cr3:
+    dd 0
+ap_efer:
+    dd 0
 ap_trampoline_end:
 
 section .rodata align=8
@@ -246,6 +344,7 @@ exception_length equ $-exception_message
 section .bss align=4096
 boot_info: resd 1
 boot_magic: resd 1
+efi_mode: resb 1
 alignb 4096
 pml4: resb 4096
 pdpt: resb 4096

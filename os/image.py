@@ -20,14 +20,17 @@ def main():
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9 ._()+-]+", args.title):
         parser.error("The title may contain letters, digits, spaces and ._()+-")
-    option = r"(?:mode=(?:chat|ids|text)|(?:tokens|context|threads)=[0-9]+|keymap=[a-z]{2})"
+    option = (r"(?:mode=(?:chat|ids|text)|(?:tokens|context|threads|port)=[0-9]+|keymap=[a-z]{2}"
+              r"|apikey=[A-Za-z0-9._-]{1,120}|ip=[0-9]{1,3}(?:\.[0-9]{1,3}){3})")
     if not re.fullmatch(rf"{option}(?: {option})*", args.options):
-        parser.error("Options must contain only mode, tokens, context, threads and keymap assignments")
+        parser.error("Options must contain only mode, tokens, context, threads, keymap, port, apikey and ip")
     options = dict(part.split("=", 1) for part in args.options.split())
     if not 1 <= int(options.get("tokens", 32)) <= int(options.get("context", 2048)) <= 32768:
         parser.error("Require 1 <= tokens <= context <= 32768")
     if not 1 <= int(options.get("threads", 6)) <= 16:
         parser.error("Require 1 <= threads <= 16")
+    if not 1 <= int(options.get("port", 8080)) <= 65535:
+        parser.error("Require 1 <= port <= 65535")
     output = args.output.resolve()
     if output in (args.kernel.resolve(), args.bundle.resolve()):
         parser.error("Output must differ from kernel and bundle")

@@ -197,6 +197,10 @@ chat_tokenizer_recover:
     mov rsp,[chat_recovery_rsp]
     mov r15,[model_base]
     mov byte [chat_tokenizing],0
+%ifdef SERVER
+    cmp byte [server_active],0
+    jne server_tokenizer_error
+%endif
 chat_bad_input:
     mov esi,input_notice
     mov edx,input_notice_len

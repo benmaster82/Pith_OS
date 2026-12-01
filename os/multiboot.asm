@@ -43,7 +43,27 @@ normalize_boot:
     je .acpi_old
     cmp eax,15
     je .acpi_new
+%ifdef EFI_NET
+    cmp eax,12
+    je .efi_table
+    cmp eax,20
+    je .efi_image
+%endif
     jmp .next
+%ifdef EFI_NET
+.efi_table:
+    cmp ecx,16
+    jb .bad
+    mov rax,[r13+8]
+    mov [efi_system_table],rax
+    jmp .next
+.efi_image:
+    cmp ecx,16
+    jb .bad
+    mov rax,[r13+8]
+    mov [efi_image_handle],rax
+    jmp .next
+%endif
 .cmdline:
     lea rsi,[r13+8]
     mov [boot_normalized+16],esi

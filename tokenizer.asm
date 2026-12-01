@@ -142,6 +142,9 @@ append_token:
 ; Encode rsi..rdi, without implicit BOS. Added tokens split ordinary text
 ; before the Unicode regex is applied, including non-special added tokens.
 encode_text:
+    mov dword [token_count],0
+; Encode rsi..rdi after the tokens already in prompt_ids.
+encode_append:
     push rbx
     push rbp
     push r12
@@ -151,7 +154,6 @@ encode_text:
     mov r12,rsi
     mov r13,rsi
     mov r14,rdi
-    mov dword [token_count],0
 .scan:
     cmp r13,r14
     jae .tail
@@ -615,6 +617,13 @@ decode_pending:
     mov edx,ecx
     add r12d,ecx
 .write:
+%ifdef SERVER
+    cmp byte [server_emit_on],0
+    je .stdout
+    call server_text
+    jmp .scan
+.stdout:
+%endif
     mov edi,1
     call write_all
     jmp .scan

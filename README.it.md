@@ -15,6 +15,7 @@
   <a href="#lfm25-350m-il-modello-compatto"><img alt="Modello LFM2.5-350M BF16" src="https://img.shields.io/badge/model-LFM2.5--350M%20BF16-8b5cf6"></a>
   <img alt="AVX2 e FMA, fino a 16 CPU" src="https://img.shields.io/badge/SIMD-AVX2%20%7C%20FMA%2C%20up%20to%2016%20CPUs-14b8a6">
   <a href="#console-e-comandi"><img alt="Console con Unicode, emoji a colori e 13 layout di tastiera" src="https://img.shields.io/badge/console-Unicode%2C%20colour%20emoji%2C%2013%20layouts-6b7280"></a>
+  <a href="#server-api-compatibile-con-openai"><img alt="API compatibile con OpenAI, anche su bare metal via Ethernet" src="https://img.shields.io/badge/API-OpenAI--compatible%2C%20also%20bare%20metal-0ea5e9"></a>
   <a href="#verifica"><img alt="Verificato contro Transformers" src="https://img.shields.io/badge/verified-against%20Transformers-2ea043"></a>
   <a href="LICENSE"><img alt="Licenza MIT" src="https://img.shields.io/badge/license-MIT-2ea043"></a>
   <img alt="Ultimo commit" src="https://img.shields.io/github/last-commit/benmaster82/Pith_OS?color=3b82f6">
@@ -26,6 +27,7 @@
   <a href="#console-e-comandi">Console</a> ·
   <a href="#opzioni-di-avvio-e-limiti">Opzioni e limiti</a> ·
   <a href="#layout-di-tastiera">Tastiere</a> ·
+  <a href="#server-api-compatibile-con-openai">Server API</a> ·
   <a href="#prestazioni">Prestazioni</a> ·
   <a href="lfm3/README.it.md">Dettagli di LFM3</a> ·
   <a href="README.md">English</a>
@@ -33,7 +35,7 @@
 
 ![Pithos CORE con LFM3-1.7B: chat con cinese, giapponese, coreano ed emoji a colori](docs/screenshots/pithos-core-chat.png)
 
-Pithos CORE esegue LiquidAI LFM3-1.7B, il modello principale, dal GGUF Q4_K_M, e LFM2.5-350M, il modello compatto, dai pesi BF16 ufficiali. Ogni modello ha un eseguibile Linux e un kernel autonomo con avvio BIOS/UEFI da CD o chiavetta USB, fino a 16 CPU, console grafica Unicode e porta seriale. Tokenizer BPE, prodotti AVX2/FMA, worker paralleli, prefill a blocchi, campionamento e comandi della chat sono condivisi. Il runtime non richiede libc o Python. Progetto indipendente, ispirato a llm.asm, non un fork.
+Pithos CORE esegue LiquidAI LFM3-1.7B, il modello principale, dal GGUF Q4_K_M, e LFM2.5-350M, il modello compatto, dai pesi BF16 ufficiali. Ogni modello ha un eseguibile Linux e un kernel autonomo con avvio BIOS/UEFI da CD o chiavetta USB, fino a 16 CPU, console grafica Unicode e porta seriale. LFM3 risponde anche tramite un'API HTTP compatibile con OpenAI, da Linux o da bare metal via Ethernet. Tokenizer BPE, prodotti AVX2/FMA, worker paralleli, prefill a blocchi, campionamento e comandi della chat sono condivisi. Il runtime non richiede libc o Python. Progetto indipendente, ispirato a llm.asm, non un fork.
 
 ## LFM3-1.7B: il modello principale
 
@@ -51,7 +53,7 @@ make lfm3 LFM3_MODEL=weights/LFM3-1.7B-Q4_K_M.gguf LFM3_TOKENIZER=lfm3-ref/token
 ./build/lfm3/lfm3-next weights/LFM3-1.7B-Q4_K_M.gguf --text 128 "Scrivi due frasi su Torino."
 ~~~
 
-Le opzioni sono `--chat [N]`, `--text N "prompt"`, `--generate N ID ...`, `--encode` e `--decode`; `LFM_THREADS` sceglie da 1 a 16 thread e `LFM_CONTEXT` da 1 a 32.768 posizioni. Le tabelle `build/lfm3/tokenizer.bin` devono restare accanto all'eseguibile.
+Le opzioni sono `--chat [N]`, `--text N "prompt"`, `--server [[HOST:]PORTA]` ([server API](#server-api-compatibile-con-openai)), `--generate N ID ...`, `--encode` e `--decode`; `LFM_THREADS` sceglie da 1 a 16 thread e `LFM_CONTEXT` da 1 a 32.768 posizioni. Le tabelle `build/lfm3/tokenizer.bin` devono restare accanto all'eseguibile.
 
 ### Pithos CORE in QEMU, da CD o da USB
 
@@ -138,6 +140,60 @@ La console mostra il marchio di Pithos, il modello, la conversazione con a capo 
 ![Impostazioni di campionamento, una risposta e l'elenco dei comandi, con le statistiche nella barra di stato](docs/screenshots/pithos-core-commands.png)
 
 ![Modalita di ragionamento: il ragionamento del modello appare attenuato prima della risposta](docs/screenshots/pithos-core-reasoning.png)
+
+### Server API compatibile con OpenAI
+
+L'eseguibile Linux e un'immagine dedicata di Pithos CORE servono LFM3 con un'API HTTP compatibile con quella di OpenAI, scritta in assembly come il resto: `POST /v1/chat/completions`, in streaming o no, e `GET /v1/models`. I client esistenti funzionano senza modifiche: il pacchetto Python ufficiale `openai`, curl e le interfacce di chat che accettano un indirizzo personalizzato.
+
+~~~sh
+./build/lfm3/lfm3-next weights/LFM3-1.7B-Q4_K_M.gguf --server
+LFM_API_KEY=segreta ./build/lfm3/lfm3-next weights/LFM3-1.7B-Q4_K_M.gguf --server 0.0.0.0:8080
+~~~
+
+`--server [[HOST:]PORTA]` ascolta su 127.0.0.1:8080 se non indicato altrimenti. Il contesto predefinito è di 8.192 posizioni (`LFM_CONTEXT`) e le risposte arrivano al massimo a 2.048 token, meno se la richiesta lo chiede. Con `LFM_API_KEY` impostata, ogni richiesta deve portare `Authorization: Bearer CHIAVE`.
+
+~~~sh
+curl http://127.0.0.1:8080/v1/chat/completions \
+  -d '{"messages":[{"role":"user","content":"Qual è la capitale della Francia?"}]}'
+~~~
+
+~~~python
+from openai import OpenAI
+client = OpenAI(base_url="http://127.0.0.1:8080/v1", api_key="segreta")
+stream = client.chat.completions.create(model="LFM3-1.7B", stream=True,
+    messages=[{"role": "user", "content": "Scrivi un haiku sul mare."}])
+for chunk in stream:
+    if chunk.choices:
+        print(chunk.choices[0].delta.content or "", end="", flush=True)
+~~~
+
+Il server legge `messages` (ruoli system, developer, user e assistant; contenuto come stringa o come lista di parti di testo), `stream`, `max_tokens` o `max_completion_tokens`, `temperature`, `top_p`, `top_k`, `min_p`, `repetition_penalty` e `seed`, e ignora gli altri campi. Senza temperatura decodifica in modo greedy, come la console. Ogni risposta riporta `usage`, compreso `prompt_tokens_details.cached_tokens`.
+
+Le richieste sono servite una alla volta; le altre aspettano. Ogni richiesta porta l'intera conversazione e, quando prosegue quella già in cache, come fa il turno successivo di un client di chat, vengono calcolati solo i messaggi nuovi: i token precedenti compaiono come `cached_tokens`. Il ragionamento resta disattivato. Non c'è TLS: tieni il server su una rete fidata e imposta una chiave API se altri lo condividono.
+
+#### Pithos CORE server: l'API su bare metal
+
+~~~sh
+make lfm3-server-image LFM3_MODEL=weights/LFM3-1.7B-Q4_K_M.gguf LFM3_TOKENIZER=lfm3-ref/tokenizer.json OS_APIKEY=segreta
+~~~
+
+`build/lfm3/pithos-core-server.iso` avvia lo stesso kernel in una modalità che lascia attivo il firmware UEFI. Il suo driver Ethernet (il Simple Network Protocol) trasmette i frame; il kernel porta il proprio ARP, IPv4, ping, DHCP e TCP, e tiene tutte le CPU per il modello. Lo schermo mostra l'indirizzo da usare, per esempio `http://192.168.1.18:8080/v1`, poi ogni richiesta e la risposta mentre viene scritta; Esc interrompe una risposta.
+
+![Pithos CORE server: le richieste dalla rete e le risposte sulla console, in QEMU](docs/screenshots/pithos-core-server.png)
+
+| Opzione | Variabile make | Predefinito | Significato |
+| --- | --- | --- | --- |
+| `port=` | `OS_PORT` | 8080 | porta TCP |
+| `apikey=` | `OS_APIKEY` | nessuna | chiave richiesta da ogni richiesta |
+| `ip=` | `OS_IP` | DHCP | indirizzo IPv4 fisso al posto del DHCP |
+
+`tokens=`, `context=`, `threads=` e `keymap=` funzionano come nella [tabella sopra](#opzioni-di-avvio-e-limiti); `tokens=` è la lunghezza predefinita delle risposte.
+
+- Serve un avvio UEFI con Secure Boot disattivato e una rete Ethernet cablata con driver nel firmware, che la maggior parte dei controller Intel e Realtek integrati ha. Se lo schermo dice che il firmware non espone interfacce Ethernet, attiva "Network Stack" o "PXE" nel setup del firmware. Il Wi-Fi non è supportato.
+- Avviata in modalità BIOS, o senza rete, l'immagine ripiega sulla chat locale.
+- La tastiera è letta attraverso il firmware, quindi funzionano anche le tastiere USB, con il layout US.
+- Il lease DHCP non viene rinnovato; i router domestici di solito lo concedono per almeno un giorno.
+- Verificato in QEMU con OVMF su schede emulate Intel e1000e e virtio-net: client ufficiale `openai`, streaming, riuso della cache tra i turni e un prompt di 4.000 token, a 20-21 token/s su quattro core. Su un portatile reale, un Dell con Ethernet Intel, una sonda costruita allo stesso modo (driver del firmware, processori nostri, DHCP) ha superato la prova; l'immagine server completa non è ancora stata eseguita su hardware reale.
 
 ### Prestazioni
 
@@ -369,6 +425,7 @@ SHA-256 del checkpoint verificato
 - threads.asm implementa il gruppo di worker tramite le syscall clone e futex. Ogni worker calcola righe complete della matrice. Una breve attesa attiva precede il blocco su futex e il processo termina tutti i worker tramite exit_group.
 - tokenizer.asm implementa la suddivisione Unicode del testo, il riconoscimento dei token aggiunti, i merge BPE e la decodifica UTF-8 in streaming. Il tokenizer opera sul thread principale tra i lavori di inferenza e usa tabelle in sola lettura.
 - chat.asm gestisce la lettura delle righe, i comandi della chat, il recupero dagli errori di input e l'allocazione della cache tramite il backend della piattaforma.
+- server.asm implementa il server HTTP compatibile con OpenAI: lettura delle richieste, un lettore e uno scrittore JSON, i server-sent events e il riuso della conversazione in cache. platform_linux.asm gli fornisce i socket; os/net.asm i frame Ethernet tramite il firmware UEFI, con ARP, IPv4, ping, DHCP e TCP, e os/efi.asm chiama il firmware.
 
 I prodotti matrice-vettore AVX2 espandono i BF16 esattamente in FP32 e usano quattro accumulatori FMA indipendenti. La selezione verifica anche il supporto del sistema operativo ai registri YMM tramite XGETBV. Le rotazioni RoPE vengono calcolate una volta per posizione e riutilizzate dalle 144 teste query/key dei sei strati di attenzione. L'attenzione elabora quattro componenti per istruzione SSE e RMSNorm calcola una sola divisione per vettore.
 

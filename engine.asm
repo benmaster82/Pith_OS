@@ -320,6 +320,9 @@ engine_turn_start:
 ; eax = generated token. Returns eax = 1 when the user stopped the answer.
 engine_progress:
     push rax
+%ifdef SERVER
+    call server_token
+%endif
     call remember_token
     inc dword [stat_generated]
     cmp dword [stat_generated],1

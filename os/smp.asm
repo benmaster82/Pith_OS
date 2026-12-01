@@ -4,7 +4,8 @@
 %define AP_FEATURES 0x18001000      ; CPUID.1:ECX FMA, OSXSAVE, AVX of the AVX2 kernels
 %endif
 %define MAX_THREADS 16
-extern ap_trampoline_start, ap_trampoline_end, page_directories, idt_pointer
+%define MTRR_SLOTS 64
+extern ap_trampoline_start, ap_trampoline_end, page_directories, idt_pointer, efi_mode
 global ap_entry
 section .text
 smp_init:
@@ -28,11 +29,27 @@ smp_init:
     or qword [page_directories+rax*8],0x18
     mov rax,cr3
     mov cr3,rax
+%ifdef EFI_NET
+    cmp byte [efi_mode],0
+    jne .enabled                    ; the firmware's APIC setup and vectors stay
+%endif
     mov dword [rdi+0xf0],0x1ff
+.enabled:
     mov eax,[rdi+0x20]
     shr eax,24
     mov [bsp_id],eax
+%ifdef EFI_NET
+    cmp byte [efi_mode],0
+    je .fixed_page
+    call efi_low_page               ; the firmware owns low memory too
+    test eax,eax
+    jz .report
+    mov [trampoline_page],eax
+    jmp .prepare
+.fixed_page:
+%endif
     ; Check the fixed SIPI page is usable conventional RAM.
+    mov dword [trampoline_page],0x8000
     mov ebx,[boot_info]
     mov esi,[rbx+48]
 .low_memory:
@@ -55,6 +72,7 @@ smp_init:
     call calibrate_tsc
     test eax,eax
     jz .report
+    call save_mtrrs
     mov edi,ap_slots
     mov eax,-1
     mov ecx,256/4
@@ -62,11 +80,30 @@ smp_init:
     mov edi,worker_partition
     mov ecx,MAX_THREADS
     rep stosd
-    mov edi,0x8000
+    mov edi,[trampoline_page]
     mov esi,ap_trampoline_start
     mov ecx,ap_trampoline_end
     sub ecx,ap_trampoline_start
     rep movsb
+    ; The trampoline ends with CR4 paging bits, the page table root and the
+    ; EFER bits: the same paging mode as this processor.
+    mov rax,cr4
+    and eax,(1<<4)|(1<<7)|(1<<12)   ; PSE, PGE, LA57
+    mov [rdi-12],eax
+    mov rax,cr3
+    mov rdx,rax
+    shr rdx,32
+    jnz .report                     ; a 32-bit CR3 load cannot reach it
+    mov [rdi-8],eax
+    mov ecx,0xc0000080
+    rdmsr
+    and eax,1<<11                   ; NX, used by firmware page tables
+    or eax,1<<8
+    mov [rdi-4],eax
+    mov eax,[trampoline_page]
+    shr eax,12
+    or eax,0x600
+    mov [sipi_command],eax
     mfence
     xor r12d,r12d
     mov r13d,1
@@ -90,12 +127,12 @@ smp_init:
     mov eax,0x8500
     call send_ipi
     jc .next_cpu
-    mov eax,0x608              ; SIPI vector 8 -> 0x8000
+    mov eax,[sipi_command]     ; SIPI vector = trampoline page
     call send_ipi
     jc .next_cpu
     mov ecx,1
     call delay_ms
-    mov eax,0x608
+    mov eax,[sipi_command]
     call send_ipi
     mov ecx,100
     call deadline_ms
@@ -408,6 +445,7 @@ ap_entry:
     shl eax,14
     lea rsp,[worker_stacks+rax]
     lidt [idt_pointer]
+    call load_mtrrs
     cmp qword [matvec_impl],matvec_avx2
     jne .compatible
     ; A heterogeneous processor that cannot run the selected kernel stays parked.
@@ -457,6 +495,98 @@ ap_entry:
     hlt
     jmp .park
 
+; Memory types must match on every processor, or a worker's writes can stay
+; invisible to the others for a long time. INIT may leave a processor with
+; different MTRRs (virtual machines reset them), so each worker takes the
+; bootstrap processor's MTRRs and PAT.
+save_mtrrs:
+    push rbx
+    mov dword [mtrr_count],0
+    mov eax,1
+    cpuid
+    test edx,1<<12
+    jz .done
+    mov r9d,edx
+    mov ecx,0xfe                    ; MTRRCAP
+    rdmsr
+    mov r10d,eax
+    test r10d,1<<8
+    jz .variable
+    mov esi,fixed_mtrrs
+.fixed:
+    mov ecx,[rsi]
+    test ecx,ecx
+    jz .variable
+    call .save
+    add esi,4
+    jmp .fixed
+.variable:
+    movzx r11d,r10b                 ; variable range count
+    cmp r11d,(MTRR_SLOTS-16)/2
+    jbe .ranges
+    mov r11d,(MTRR_SLOTS-16)/2
+.ranges:
+    mov ecx,0x200
+.range:
+    test r11d,r11d
+    jz .pat
+    call .save
+    inc ecx
+    call .save
+    inc ecx
+    dec r11d
+    jmp .range
+.pat:
+    test r9d,1<<16
+    jz .default
+    mov ecx,0x277
+    call .save
+.default:
+    mov ecx,0x2ff                   ; MTRRdefType last: it enables the rest
+    call .save
+.done:
+    pop rbx
+    ret
+.save:
+    push rcx
+    rdmsr
+    mov r8d,[mtrr_count]
+    mov [mtrr_values+r8*8],eax
+    mov [mtrr_values+r8*8+4],edx
+    pop rcx
+    mov [mtrr_msrs+r8*4],ecx
+    inc dword [mtrr_count]
+    ret
+
+load_mtrrs:
+    mov r8d,[mtrr_count]
+    test r8d,r8d
+    jz .done
+    mov rax,cr0
+    or eax,1<<30                    ; caching off while the types change
+    and eax,~(1<<29)
+    mov cr0,rax
+    wbinvd
+    mov ecx,0x2ff
+    rdmsr
+    and eax,~0xc00
+    wrmsr
+    xor r9d,r9d
+.write:
+    mov ecx,[mtrr_msrs+r9*4]
+    mov eax,[mtrr_values+r9*8]
+    mov edx,[mtrr_values+r9*8+4]
+    wrmsr
+    inc r9d
+    cmp r9d,r8d
+    jb .write
+    wbinvd
+    mov rax,cr0
+    and eax,~((1<<30)|(1<<29))
+    mov cr0,rax
+.done:
+    ret
+
 parallel_matvec:
     mov [job_input],rdi
     mov [job_weights],rsi
@@ -503,6 +633,7 @@ run_job:
 
 section .rodata
 smp_notice: db "Active CPU cores: ",0
+fixed_mtrrs: dd 0x250,0x258,0x259,0x268,0x269,0x26a,0x26b,0x26c,0x26d,0x26e,0x26f,0
 section .data
 thread_count: dd 1
 requested_threads: dd 6
@@ -512,6 +643,11 @@ cpu_count: resd 1
 cpu_ids: resb 256
 bsp_id: resd 1
 lapic_base: resq 1
+mtrr_count: resd 1
+mtrr_msrs: resd MTRR_SLOTS
+mtrr_values: resq MTRR_SLOTS
+trampoline_page: resd 1
+sipi_command: resd 1
 tsc_per_ms: resq 1
 ap_slots: resb 256
 ap_online: resb MAX_THREADS

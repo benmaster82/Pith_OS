@@ -129,7 +129,7 @@ build/lfm-os-logits.elf: build/lfm-os-logits.elf64
 # LFM3-1.7B GGUF runtime. The tokenizer tables sit beside the executable.
 LFM3_MODEL ?= LFM3-1.7B-Q4_K_M.gguf
 LFM3_TOKENIZER ?= lfm3-ref/tokenizer.json
-LFM3_SOURCES = lfm3/main.asm lfm3/kernels.asm engine.asm lfm3/frequencies.inc platform_linux.asm threads.asm \
+LFM3_SOURCES = lfm3/main.asm lfm3/kernels.asm engine.asm server.asm lfm3/frequencies.inc platform_linux.asm threads.asm \
 	tokenizer.asm chat.asm util.asm expmath.asm expmath_data.inc \
 	build/lfm3/layout.inc build/lfm3/lfm3-layers.inc build/lfm3/tokenizer.inc
 .PHONY: lfm3
@@ -221,6 +221,29 @@ $(LFM3_OS_IMAGE): build/lfm3/lfm3-os.elf $(LFM3_BUNDLE) $(LFM3_OS_IMAGE).options
 	$(PYTHON) os/image.py build/lfm3/lfm3-os.elf "$(LFM3_BUNDLE)" "$(LFM3_OS_IMAGE)" --title "Pithos CORE" \
 		--license os/CONSOLE-FONTS-LICENSE.txt --license os/KEYMAPS-LICENSE.txt --license LICENSE \
 		--options "$(LFM3_OS_OPTIONS)"
+
+# Pithos CORE server: the same kernel entered under UEFI with the firmware's
+# boot services kept, so its Ethernet driver carries the OpenAI-compatible API.
+# OS_PORT, OS_APIKEY and OS_IP (a static address instead of DHCP) are optional.
+LFM3_SERVER_IMAGE ?= build/lfm3/pithos-core-server.iso
+.PHONY: lfm3-server-image
+lfm3-server-image: $(LFM3_SERVER_IMAGE)
+
+build/os-boot-net.o: os/boot.asm | build
+	$(NASM) -f elf64 -DEFI_NET os/boot.asm -o $@
+
+build/lfm3/os-net-main.o: $(LFM3_OS_SOURCES) server.asm os/efi.asm os/net.asm
+	$(NASM) -f elf64 -DBARE_METAL -DEFI_NET -Ibuild/lfm3/ -Ibuild/ lfm3/main.asm -o $@
+
+build/lfm3/lfm3-os-net.elf64: build/os-boot-net.o build/lfm3/os-net-main.o os/linker.ld
+	$(LD) -m elf_x86_64 -T os/linker.ld -z max-page-size=0x1000 -o $@ build/os-boot-net.o build/lfm3/os-net-main.o
+
+LFM3_SERVER_OPTIONS = $(LFM3_OS_OPTIONS) port=$(or $(OS_PORT),8080)$(if $(OS_APIKEY), apikey=$(OS_APIKEY))$(if $(OS_IP), ip=$(OS_IP))
+$(LFM3_SERVER_IMAGE).options: FORCE
+	@mkdir -p $(dir $@)
+	@echo '$(LFM3_SERVER_OPTIONS)' | cmp -s - $@ || echo '$(LFM3_SERVER_OPTIONS)' > $@
+$(LFM3_SERVER_IMAGE): build/lfm3/lfm3-os-net.elf $(LFM3_BUNDLE) $(LFM3_SERVER_IMAGE).options os/image.py os/FONT-LICENSE.txt os/CONSOLE-FONTS-LICENSE.txt os/KEYMAPS-LICENSE.txt LICENSE
+	$(PYTHON) os/image.py build/lfm3/lfm3-os-net.elf "$(LFM3_BUNDLE)" "$(LFM3_SERVER_IMAGE)" --title "Pithos CORE server" 		--license os/CONSOLE-FONTS-LICENSE.txt --license os/KEYMAPS-LICENSE.txt --license LICENSE 		--options "$(LFM3_SERVER_OPTIONS)"
 
 verify-lfm3-os: lfm3-os build/lfm3/lfm3-os-logits.elf build/lfm3/lfm3-next build/lfm3/lfm3-logits
 	$(PYTHON) lfm3/verify_os.py "$(LFM3_MODEL)" "$(LFM3_BUNDLE)"

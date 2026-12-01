@@ -1181,6 +1181,10 @@ keyboard_poll:
     mov ecx,[keyboard_queued]
     cmp ecx,[keyboard_taken]
     jne .queued
+%ifdef EFI_NET
+    cmp byte [efi_mode],0
+    jne efi_keyboard_poll           ; USB or PS/2 through the firmware
+%endif
     cmp byte [keyboard_present],0
     je .none
     in al,0x64

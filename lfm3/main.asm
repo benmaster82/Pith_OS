@@ -4,7 +4,7 @@ bits 64
 default abs
 %include "layout.inc"
 %include "tokenizer.inc"
-%define TEXT_BYTES 8192
+%define TEXT_BYTES 32768              ; one prompt or one server message
 %define MAX_CONTEXT 32768
 %define TOKEN_LIMIT 127999
 %define DECODE_BYTES 512
@@ -19,6 +19,13 @@ default abs
 %define ENGINE_HOOKS                ; sampling, reasoning, system prompt, commands
 %define VOCAB_SIZE 128000
 %define CHAT_BANNER "Chat ready. /help lists the commands, /quit exits."
+%define MODEL_ID "LFM3-1.7B"
+%ifndef BARE_METAL
+%define SERVER                      ; --server: OpenAI-compatible HTTP API
+%endif
+%ifdef EFI_NET
+%define SERVER                      ; the network kernel serves the same API
+%endif
 section .text
 %ifdef BARE_METAL
 ; The Pithos CORE console: an amber prompt mark, bright user text, dim notices.
@@ -506,6 +513,9 @@ block_residual:
 %endif
 %include "tokenizer.asm"
 %include "chat.asm"
+%ifdef SERVER
+%include "server.asm"
+%endif
 section .rodata
 epsilon: dd 1.0e-5
 negative_inf: dd 0xff800000

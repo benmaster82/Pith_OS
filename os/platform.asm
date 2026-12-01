@@ -5,11 +5,23 @@
 %include "boot_bundle.inc"
 extern boot_info, __kernel_end
 global os_entry, write_all, exit
+%ifdef EFI_NET
+extern efi_mode
+%endif
 section .text
 os_entry:
     call serial_init
+%ifdef EFI_NET
+    cmp byte [efi_mode],0
+    je .legacy
+    call efi_init                  ; boot services: memory, keyboard, network
+    call video_init
+    jmp .console
+.legacy:
+%endif
     call video_init
     call keyboard_init
+.console:
     mov esi,os_banner
     call os_puts
     call init_kernels
@@ -21,7 +33,12 @@ os_entry:
     cmp byte [os_mode],2
     je fail                    ; diagnostic kernel emits one vector, never a chat
 %endif
+%ifdef EFI_NET
+    cmp byte [efi_mode],0
+    jne .arena                     ; pages come from the firmware
+%endif
     call os_find_arena
+.arena:
     call allocate_cache
     call smp_init
     cmp qword [matvec_impl],matvec_avx2
@@ -61,6 +78,21 @@ os_entry:
 .chat:
     mov byte [text_mode],1
     mov byte [chat_mode],1
+%ifdef EFI_NET
+    cmp byte [efi_mode],0
+    jne .network
+    mov esi,os_no_uefi
+    call os_puts
+    jmp .local
+.network:
+    call net_start
+    test eax,eax
+    jnz .local                     ; no network: the local chat still works
+    mov byte [server_active],1
+    mov byte [server_echo],1
+    jmp server_loop
+.local:
+%endif
     call chat_loop
     xor edi,edi
     jmp exit
@@ -68,16 +100,30 @@ os_entry:
 os_load_module:
     mov ebx,[boot_info]
     mov eax,[rbx]
+%ifdef EFI_NET
+    cmp byte [efi_mode],0
+    je .memory_map
+    test eax,1<<3                  ; the firmware owns memory: no map needed
+    jz fail
+    jmp .module
+.memory_map:
+%endif
     and eax,(1<<3)|(1<<6)
     cmp eax,(1<<3)|(1<<6)
     jne fail
+.module:
     cmp dword [rbx+20],1
     jne fail
     mov edi,[rbx+24]
     mov r12d,[rdi]
     mov r13d,[rdi+4]
+%ifdef EFI_NET
+    cmp byte [efi_mode],0
+    jne .placed
+%endif
     cmp r12d,__kernel_end
     jb fail
+.placed:
     cmp r13d,r12d
     jbe fail
     mov eax,r13d
@@ -195,6 +241,20 @@ os_options:
     test eax,eax
     jnz .keymap
 %endif
+%ifdef EFI_NET
+    mov edi,os_port_key
+    call os_prefix
+    test eax,eax
+    jnz .port
+    mov edi,os_apikey_key
+    call os_prefix
+    test eax,eax
+    jnz .apikey
+    mov edi,os_ip_key
+    call os_prefix
+    test eax,eax
+    jnz .ip
+%endif
     ; QEMU prefixes the kernel filename. Only that first positional word is allowed.
     cmp byte [os_seen_option],0
     jne fail
@@ -257,6 +317,32 @@ os_options:
     jz fail
     mov [requested_threads],eax
     jmp .next
+%ifdef EFI_NET
+.port:
+    mov byte [os_seen_option],1
+    mov esi,os_option+5
+    mov ecx,65535
+    call parse_uint
+    test eax,eax
+    jz fail
+    mov [server_port],ax
+    jmp .next
+.apikey:
+    mov byte [os_seen_option],1
+    mov esi,os_option+7
+    cmp byte [rsi],0
+    je fail
+    mov edi,os_api_key
+    mov ecx,128
+    rep movsb
+    mov qword [api_key],os_api_key
+    jmp .next
+.ip:
+    mov byte [os_seen_option],1
+    mov esi,os_option+3
+    call net_static_ip
+    jmp .next
+%endif
 %ifdef PITHOS_UI
 .keymap:
     mov byte [os_seen_option],1
@@ -344,6 +430,10 @@ os_find_arena:
 
 ; rsi = size. Return zeroed page-aligned memory or a Linux-style negative error.
 allocate_pages:
+%ifdef EFI_NET
+    cmp byte [efi_mode],0
+    jne efi_allocate
+%endif
     mov rax,[arena_next]
     lea rcx,[rsi+4095]
     and rcx,-4096
@@ -548,6 +638,12 @@ os_threads_key: db "threads=",0
 %ifdef PITHOS_UI
 os_keymap_key: db "keymap=",0
 %endif
+%ifdef EFI_NET
+os_port_key: db "port=",0
+os_apikey_key: db "apikey=",0
+os_ip_key: db "ip=",0
+os_no_uefi: db "The API server needs a UEFI boot; starting the local chat.",10,0
+%endif
 os_ids_value: db "ids",0
 os_text_value: db "text",0
 os_chat_value: db "chat",0
@@ -557,6 +653,9 @@ os_mode: db 2
 section .bss
 os_cmdline: resb TEXT_BYTES
 os_option: resb 128
+%ifdef EFI_NET
+os_api_key: resb 128
+%endif
 os_seen_option: resb 1
 serial_cr: resb 1
 serial_present: resb 1
@@ -566,6 +665,10 @@ arena_end: resq 1
 mmap_end: resq 1
 section .text
 %include "os/multiboot.asm"
+%ifdef EFI_NET
+%include "os/efi.asm"
+%include "os/net.asm"
+%endif
 %ifdef PITHOS_UI
 %include "os/ui.asm"
 %else
