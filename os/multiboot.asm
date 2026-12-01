@@ -80,12 +80,24 @@ normalize_boot:
     cmp ecx,17
     jb .bad
     cmp dword [boot_normalized+20],0
-    jne .bad
+    jne .piece
     mov rax,[r13+8]
     mov [boot_module],rax
     mov dword [boot_normalized+20],1
     mov dword [boot_normalized+24],boot_module
     or dword [boot_normalized],1<<3
+    jmp .next
+.piece:
+    ; The images load the bundle in pieces; GRUB places each right after the
+    ; previous one, and together they form the single module.
+    mov eax,[r13+8]
+    cmp eax,[boot_module+4]
+    jne .scattered
+    mov eax,[r13+12]
+    mov [boot_module+4],eax
+    jmp .next
+.scattered:
+    mov byte [modules_scattered],1
     jmp .next
 .map:
     cmp ecx,16
@@ -162,6 +174,7 @@ normalize_boot:
     jmp fail
 section .bss
 boot_metadata_end: resq 1
+modules_scattered: resb 1
 boot_normalized: resb 116
 boot_module: resb 16
 boot_map: resb 128*24

@@ -81,7 +81,7 @@ $(OS_IMAGE).options: FORCE
 	@mkdir -p $(dir $@)
 	@echo '$(OS_OPTIONS)' | cmp -s - $@ || echo '$(OS_OPTIONS)' > $@
 $(OS_IMAGE): build/lfm-os.elf $(OS_BUNDLE) $(OS_IMAGE).options os/image.py os/FONT-LICENSE.txt os/CONSOLE-FONTS-LICENSE.txt os/KEYMAPS-LICENSE.txt LICENSE
-	$(PYTHON) os/image.py build/lfm-os.elf "$(OS_BUNDLE)" "$(OS_IMAGE)" --title "Pithos CORE LFM2.5-350M" \
+	$(PYTHON) os/image.py build/lfm-os.elf "$(OS_BUNDLE)" "$(OS_IMAGE)" --title "Pithos CORE LFM2.5-350M" --subtitle "LFM2.5-350M · BF16" \
 		--license os/CONSOLE-FONTS-LICENSE.txt --license os/KEYMAPS-LICENSE.txt --license LICENSE \
 		--options "$(OS_OPTIONS)"
 
@@ -214,20 +214,21 @@ build/lfm3/%.elf: build/lfm3/%.elf64
 
 LFM3_KEYMAP ?= $(OS_KEYMAP)
 LFM3_OS_OPTIONS = mode=chat tokens=$(or $(OS_TOKENS),1024) context=$(or $(OS_CONTEXT),8192) threads=$(or $(OS_THREADS),6) keymap=$(LFM3_KEYMAP)
+# The API server entry: the network kernel, entered under UEFI with the
+# firmware's boot services kept, so its Ethernet driver carries the API.
+# OS_PORT, OS_APIKEY and OS_IP (a static address instead of DHCP) are optional;
+# OS_MENU_TIMEOUT is how long the boot menu waits before the chat starts.
+LFM3_SERVER_OPTIONS = $(LFM3_OS_OPTIONS) port=$(or $(OS_PORT),8080)$(if $(OS_APIKEY), apikey=$(OS_APIKEY))$(if $(OS_IP), ip=$(OS_IP))
+LFM3_MENU_TIMEOUT = $(or $(OS_MENU_TIMEOUT),10)
+LFM3_IMAGE_STAMP = $(LFM3_OS_OPTIONS) | $(LFM3_SERVER_OPTIONS) | $(LFM3_MENU_TIMEOUT)
 $(LFM3_OS_IMAGE).options: FORCE
 	@mkdir -p $(dir $@)
-	@echo '$(LFM3_OS_OPTIONS)' | cmp -s - $@ || echo '$(LFM3_OS_OPTIONS)' > $@
-$(LFM3_OS_IMAGE): build/lfm3/lfm3-os.elf $(LFM3_BUNDLE) $(LFM3_OS_IMAGE).options os/image.py os/FONT-LICENSE.txt os/CONSOLE-FONTS-LICENSE.txt os/KEYMAPS-LICENSE.txt LICENSE
-	$(PYTHON) os/image.py build/lfm3/lfm3-os.elf "$(LFM3_BUNDLE)" "$(LFM3_OS_IMAGE)" --title "Pithos CORE" \
+	@echo '$(LFM3_IMAGE_STAMP)' | cmp -s - $@ || echo '$(LFM3_IMAGE_STAMP)' > $@
+$(LFM3_OS_IMAGE): build/lfm3/lfm3-os.elf build/lfm3/lfm3-os-net.elf $(LFM3_BUNDLE) $(LFM3_OS_IMAGE).options os/image.py os/FONT-LICENSE.txt os/CONSOLE-FONTS-LICENSE.txt os/KEYMAPS-LICENSE.txt LICENSE
+	$(PYTHON) os/image.py build/lfm3/lfm3-os.elf "$(LFM3_BUNDLE)" "$(LFM3_OS_IMAGE)" --title "Pithos CORE - chat" \
 		--license os/CONSOLE-FONTS-LICENSE.txt --license os/KEYMAPS-LICENSE.txt --license LICENSE \
-		--options "$(LFM3_OS_OPTIONS)"
-
-# Pithos CORE server: the same kernel entered under UEFI with the firmware's
-# boot services kept, so its Ethernet driver carries the OpenAI-compatible API.
-# OS_PORT, OS_APIKEY and OS_IP (a static address instead of DHCP) are optional.
-LFM3_SERVER_IMAGE ?= build/lfm3/pithos-core-server.iso
-.PHONY: lfm3-server-image
-lfm3-server-image: $(LFM3_SERVER_IMAGE)
+		--options "$(LFM3_OS_OPTIONS)" --server-kernel build/lfm3/lfm3-os-net.elf \
+		--server-options "$(LFM3_SERVER_OPTIONS)" --timeout $(LFM3_MENU_TIMEOUT)
 
 build/os-boot-net.o: os/boot.asm | build
 	$(NASM) -f elf64 -DEFI_NET os/boot.asm -o $@
@@ -237,13 +238,6 @@ build/lfm3/os-net-main.o: $(LFM3_OS_SOURCES) server.asm os/efi.asm os/net.asm
 
 build/lfm3/lfm3-os-net.elf64: build/os-boot-net.o build/lfm3/os-net-main.o os/linker.ld
 	$(LD) -m elf_x86_64 -T os/linker.ld -z max-page-size=0x1000 -o $@ build/os-boot-net.o build/lfm3/os-net-main.o
-
-LFM3_SERVER_OPTIONS = $(LFM3_OS_OPTIONS) port=$(or $(OS_PORT),8080)$(if $(OS_APIKEY), apikey=$(OS_APIKEY))$(if $(OS_IP), ip=$(OS_IP))
-$(LFM3_SERVER_IMAGE).options: FORCE
-	@mkdir -p $(dir $@)
-	@echo '$(LFM3_SERVER_OPTIONS)' | cmp -s - $@ || echo '$(LFM3_SERVER_OPTIONS)' > $@
-$(LFM3_SERVER_IMAGE): build/lfm3/lfm3-os-net.elf $(LFM3_BUNDLE) $(LFM3_SERVER_IMAGE).options os/image.py os/FONT-LICENSE.txt os/CONSOLE-FONTS-LICENSE.txt os/KEYMAPS-LICENSE.txt LICENSE
-	$(PYTHON) os/image.py build/lfm3/lfm3-os-net.elf "$(LFM3_BUNDLE)" "$(LFM3_SERVER_IMAGE)" --title "Pithos CORE server" 		--license os/CONSOLE-FONTS-LICENSE.txt --license os/KEYMAPS-LICENSE.txt --license LICENSE 		--options "$(LFM3_SERVER_OPTIONS)"
 
 verify-lfm3-os: lfm3-os build/lfm3/lfm3-os-logits.elf build/lfm3/lfm3-next build/lfm3/lfm3-logits
 	$(PYTHON) lfm3/verify_os.py "$(LFM3_MODEL)" "$(LFM3_BUNDLE)"

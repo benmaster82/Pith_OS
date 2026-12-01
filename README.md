@@ -65,11 +65,15 @@ python3 os/run.py --iso build/lfm3/pithos-core.iso --uefi --usb --cpus 4 --displ
 
 `build/lfm3/pithos-core.iso`, about 1.13 GB, is a hybrid GRUB image for BIOS and UEFI that can be written raw to a USB stick. It holds the kernel, the unchanged GGUF and the tokenizer tables; after boot the kernel works entirely in RAM. The image opens the chat with 1,024 tokens per answer, an 8,192-position context and up to six CPUs ([options and limits](#boot-options-and-limits)); `OS_KEYMAP` sets the default keyboard layout. It needs 2 GiB of RAM below 4 GiB and a CPU with AVX2, FMA and F16C; Secure Boot must be disabled.
 
+At boot a menu with the Pithos mark offers the local chat, which starts after 10 seconds (`OS_MENU_TIMEOUT`), and the [API server](#openai-compatible-api-server). GRUB then reads the model in twenty pieces, and a bar under the mark advances after each one; the kernel joins the pieces, which GRUB places one after another in memory. The console uses a deep black page with ice-white text.
+
+![Boot menu: the Pithos mark, the chat and the API server](docs/screenshots/pithos-core-menu.png)
+
 #### Booting a real PC
 
 Pithos CORE has booted on a real laptop, in UEFI mode from a USB stick, with the built-in keyboard working. To write the stick on Windows, open the ISO in [Rufus](https://rufus.ie), press Start and, when Rufus detects an ISOHybrid image, choose **Write in DD Image mode**: ISO mode rebuilds the boot files with Rufus's own and may not start. On Linux, `sudo dd if=build/lfm3/pithos-core.iso of=/dev/sdX bs=4M conv=fsync status=progress`, where `/dev/sdX` is the whole stick, not a partition; everything on it is erased.
 
-On the target machine, disable Secure Boot and pick the stick from the firmware boot menu (often F12, F11, F8 or Esc). Loading the 1.1 GB module takes a while before the console appears. The keyboard is read through the PS/2 controller: laptop keyboards are usually wired that way, while USB keyboards need the firmware's legacy USB emulation (often "USB Legacy Support" or CSM). Without it the chat still appears but does not accept keys.
+On the target machine, disable Secure Boot and pick the stick from the firmware boot menu (often F12, F11, F8 or Esc). Loading the 1.1 GB model from the stick takes up to a minute; the bar shows how far it has got. The keyboard is read through the PS/2 controller: laptop keyboards are usually wired that way, while USB keyboards need the firmware's legacy USB emulation (often "USB Legacy Support" or CSM). Without it the chat still appears but does not accept keys.
 
 ### Boot options and limits
 
@@ -174,10 +178,10 @@ Requests are served one at a time; the others wait. Each request carries the who
 #### Pithos CORE server: the API on bare metal
 
 ~~~sh
-make lfm3-server-image LFM3_MODEL=weights/LFM3-1.7B-Q4_K_M.gguf LFM3_TOKENIZER=lfm3-ref/tokenizer.json OS_APIKEY=secret
+make lfm3-os-image LFM3_MODEL=weights/LFM3-1.7B-Q4_K_M.gguf LFM3_TOKENIZER=lfm3-ref/tokenizer.json OS_APIKEY=secret
 ~~~
 
-`build/lfm3/pithos-core-server.iso` boots the same kernel in a mode that keeps the UEFI firmware running. Its Ethernet driver (the Simple Network Protocol) moves the frames; the kernel brings its own ARP, IPv4, ping, DHCP and TCP, and keeps every CPU for the model. The screen shows the address to use, for example `http://192.168.1.18:8080/v1`, then each request and its answer as it is written; Esc stops an answer.
+The second entry of the `build/lfm3/pithos-core.iso` menu boots a kernel that keeps the UEFI firmware running. Its Ethernet driver (the Simple Network Protocol) moves the frames; the kernel brings its own ARP, IPv4, ping, DHCP and TCP, and keeps every CPU for the model. The screen shows the address to use, for example `http://192.168.1.18:8080/v1`, then each request and its answer as it is written; Esc stops an answer.
 
 ![Pithos CORE server: requests from the network and their answers on the console, in QEMU](docs/screenshots/pithos-core-server.png)
 

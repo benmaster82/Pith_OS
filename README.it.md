@@ -65,11 +65,15 @@ python3 os/run.py --iso build/lfm3/pithos-core.iso --uefi --usb --cpus 4 --displ
 
 `build/lfm3/pithos-core.iso`, circa 1,13 GB, e un'immagine ibrida GRUB per BIOS e UEFI, scrivibile come immagine raw su una chiavetta. Contiene kernel, GGUF invariato e tabelle del tokenizer; dopo l'avvio il kernel lavora interamente in RAM. L'immagine apre la chat con 1.024 token per risposta, contesto 8.192 e fino a sei CPU ([opzioni e limiti](#opzioni-di-avvio-e-limiti)); `OS_KEYMAP` sceglie il layout di tastiera predefinito. Servono 2 GiB di RAM sotto i 4 GiB e una CPU con AVX2, FMA e F16C; Secure Boot va disattivato.
 
+All'avvio un menu con il logo Pithos propone la chat locale, che parte dopo 10 secondi (`OS_MENU_TIMEOUT`), e il [server API](#server-api-compatibile-con-openai). GRUB legge poi il modello in venti pezzi e una barra sotto il logo avanza dopo ciascuno; il kernel riunisce i pezzi, che GRUB mette in memoria uno dopo l'altro. La console usa uno sfondo nero profondo con testo bianco ghiaccio.
+
+![Menu di avvio: il logo Pithos, la chat e il server API](docs/screenshots/pithos-core-menu.png)
+
 #### Avvio su un PC reale
 
 Pithos CORE e stato avviato su un portatile reale, in UEFI da chiavetta USB, con la tastiera integrata funzionante. Per scrivere la chiavetta su Windows, apri l'ISO in [Rufus](https://rufus.ie), premi Avvia e, quando Rufus rileva un'immagine ISOHybrid, scegli **Scrivi in modalita immagine DD**: la modalita ISO ricostruisce i file di avvio con quelli di Rufus e puo non partire. Su Linux, `sudo dd if=build/lfm3/pithos-core.iso of=/dev/sdX bs=4M conv=fsync status=progress`, dove `/dev/sdX` e l'intera chiavetta e non una partizione; tutto il contenuto viene cancellato.
 
-Sulla macchina di destinazione disattiva Secure Boot e scegli la chiavetta dal menu di avvio del firmware (spesso F12, F11, F8 o Esc). Il caricamento del modulo da 1,1 GB richiede un po' di tempo prima che compaia la console. La tastiera viene letta dal controller PS/2: quella dei portatili di solito e collegata cosi, mentre le tastiere USB richiedono l'emulazione legacy del firmware (spesso "USB Legacy Support" o CSM). Senza, la chat compare ma non riceve i tasti.
+Sulla macchina di destinazione disattiva Secure Boot e scegli la chiavetta dal menu di avvio del firmware (spesso F12, F11, F8 o Esc). Il caricamento del modello da 1,1 GB dalla chiavetta richiede fino a un minuto; la barra mostra a che punto è. La tastiera viene letta dal controller PS/2: quella dei portatili di solito e collegata cosi, mentre le tastiere USB richiedono l'emulazione legacy del firmware (spesso "USB Legacy Support" o CSM). Senza, la chat compare ma non riceve i tasti.
 
 ### Opzioni di avvio e limiti
 
@@ -174,10 +178,10 @@ Le richieste sono servite una alla volta; le altre aspettano. Ogni richiesta por
 #### Pithos CORE server: l'API su bare metal
 
 ~~~sh
-make lfm3-server-image LFM3_MODEL=weights/LFM3-1.7B-Q4_K_M.gguf LFM3_TOKENIZER=lfm3-ref/tokenizer.json OS_APIKEY=segreta
+make lfm3-os-image LFM3_MODEL=weights/LFM3-1.7B-Q4_K_M.gguf LFM3_TOKENIZER=lfm3-ref/tokenizer.json OS_APIKEY=segreta
 ~~~
 
-`build/lfm3/pithos-core-server.iso` avvia lo stesso kernel in una modalità che lascia attivo il firmware UEFI. Il suo driver Ethernet (il Simple Network Protocol) trasmette i frame; il kernel porta il proprio ARP, IPv4, ping, DHCP e TCP, e tiene tutte le CPU per il modello. Lo schermo mostra l'indirizzo da usare, per esempio `http://192.168.1.18:8080/v1`, poi ogni richiesta e la risposta mentre viene scritta; Esc interrompe una risposta.
+La seconda voce del menu di `build/lfm3/pithos-core.iso` avvia un kernel che lascia attivo il firmware UEFI. Il suo driver Ethernet (il Simple Network Protocol) trasmette i frame; il kernel porta il proprio ARP, IPv4, ping, DHCP e TCP, e tiene tutte le CPU per il modello. Lo schermo mostra l'indirizzo da usare, per esempio `http://192.168.1.18:8080/v1`, poi ogni richiesta e la risposta mentre viene scritta; Esc interrompe una risposta.
 
 ![Pithos CORE server: le richieste dalla rete e le risposte sulla console, in QEMU](docs/screenshots/pithos-core-server.png)
 

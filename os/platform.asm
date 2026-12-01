@@ -98,6 +98,12 @@ os_entry:
     jmp exit
 
 os_load_module:
+    cmp byte [modules_scattered],0
+    je .joined
+    mov esi,os_scattered
+    call os_puts
+    jmp fail
+.joined:
     mov ebx,[boot_info]
     mov eax,[rbx]
 %ifdef EFI_NET
@@ -644,6 +650,7 @@ os_apikey_key: db "apikey=",0
 os_ip_key: db "ip=",0
 os_no_uefi: db "The API server needs a UEFI boot; starting the local chat.",10,0
 %endif
+os_scattered: db "FATAL: the boot loader did not place the model pieces next to each other",10,0
 os_ids_value: db "ids",0
 os_text_value: db "text",0
 os_chat_value: db "chat",0

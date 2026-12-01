@@ -10,14 +10,14 @@
 %define UI_MAX_WIDTH 1920
 %define UI_MAX_HEIGHT 1200
 ; The zinc palette of the pithos web interface, RGB.
-%define UI_PAGE 0x111113
-%define UI_BAR 0x18181b
-%define UI_BORDER 0x2c2c31
-%define UI_TEXT 0xececf0
-%define UI_BRIGHT 0xffffff
-%define UI_MUTED 0x9d9da8
-%define UI_FAINT 0x6b6b76
-%define UI_ACCENT 0xfbbf24
+%define UI_PAGE 0x000000
+%define UI_BAR 0x07090b
+%define UI_BORDER 0x1a2228
+%define UI_TEXT 0xe6f2f8
+%define UI_BRIGHT 0xf6fcff
+%define UI_MUTED 0x93a4ae
+%define UI_FAINT 0x5c6a73
+%define UI_ACCENT 0xd6f0fb
 %define UI_ERROR 0xf87171
 %define UI_LINE_GLYPHS 512           ; glyph widths kept for backspace
 %define UI_WORD 64                   ; longest word moved by line wrapping
