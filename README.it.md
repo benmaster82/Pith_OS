@@ -193,7 +193,7 @@ make lfm3-server-image LFM3_MODEL=weights/LFM3-1.7B-Q4_K_M.gguf LFM3_TOKENIZER=l
 - Avviata in modalità BIOS, o senza rete, l'immagine ripiega sulla chat locale.
 - La tastiera è letta attraverso il firmware, quindi funzionano anche le tastiere USB, con il layout US.
 - Il lease DHCP non viene rinnovato; i router domestici di solito lo concedono per almeno un giorno.
-- Verificato in QEMU con OVMF su schede emulate Intel e1000e e virtio-net: client ufficiale `openai`, streaming, riuso della cache tra i turni e un prompt di 4.000 token, a 20-21 token/s su quattro core. Su un portatile reale, un Dell con Ethernet Intel, una sonda costruita allo stesso modo (driver del firmware, processori nostri, DHCP) ha superato la prova; l'immagine server completa non è ancora stata eseguita su hardware reale.
+- Verificato in QEMU con OVMF su schede emulate Intel e1000e e virtio-net: client ufficiale `openai`, streaming, riuso della cache tra i turni e un prompt di 4.000 token, a 20-21 token/s su quattro core. Su un portatile reale, un Dell con Ethernet Intel in una rete domestica, l'immagine ha preso l'indirizzo via DHCP e ha servito a un altro PC della LAN ping, elenco dei modelli, risposte intere e in streaming, la conversazione su più turni del client `openai` con riuso della cache e un prompt di 4.000 token.
 
 ### Prestazioni
 

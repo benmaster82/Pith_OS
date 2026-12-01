@@ -193,7 +193,7 @@ make lfm3-server-image LFM3_MODEL=weights/LFM3-1.7B-Q4_K_M.gguf LFM3_TOKENIZER=l
 - Booted in BIOS mode, or without a network, the image falls back to the local chat.
 - The keyboard is read through the firmware, so USB keyboards work too, with the US layout.
 - The DHCP lease is not renewed; home routers usually grant at least a day.
-- Verified in QEMU with OVMF on emulated Intel e1000e and virtio-net cards: the official `openai` client, streaming, multi-turn cache reuse and a 4,000-token prompt, at 20-21 tokens/s on four cores. On a real laptop, a Dell with Intel Ethernet, a probe built the same way (firmware driver, our own processors, DHCP) passed; the full server image has not yet run on real hardware.
+- Verified in QEMU with OVMF on emulated Intel e1000e and virtio-net cards: the official `openai` client, streaming, multi-turn cache reuse and a 4,000-token prompt, at 20-21 tokens/s on four cores. On a real laptop, a Dell with Intel Ethernet on a home network, the image took its address by DHCP and served ping, the model list, whole and streamed answers, the `openai` client's multi-turn conversation with cache reuse and a 4,000-token prompt to another PC on the LAN.
 
 ### Performance
 
