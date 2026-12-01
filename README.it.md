@@ -193,11 +193,24 @@ La seconda voce del menu di `build/lfm3/pithos-core.iso` avvia un kernel che las
 
 `tokens=`, `context=`, `threads=` e `keymap=` funzionano come nella [tabella sopra](#opzioni-di-avvio-e-limiti); `tokens=` è la lunghezza predefinita delle risposte.
 
-- Serve un avvio UEFI con Secure Boot disattivato e una rete Ethernet cablata con driver nel firmware, che la maggior parte dei controller Intel e Realtek integrati ha. Se lo schermo dice che il firmware non espone interfacce Ethernet, attiva "Network Stack" o "PXE" nel setup del firmware. Il Wi-Fi non è supportato.
+- Serve un avvio UEFI con Secure Boot disattivato e una rete Ethernet cablata con driver nel firmware, che la maggior parte dei controller Intel e Realtek integrati ha. Se lo schermo dice che il firmware non espone interfacce Ethernet, attiva il driver di rete nel setup del firmware, come [spiegato sotto](#impostazioni-del-firmware-per-la-rete). Il Wi-Fi non è supportato.
 - Avviata in modalità BIOS, o senza rete, l'immagine ripiega sulla chat locale.
 - La tastiera è letta attraverso il firmware, quindi funzionano anche le tastiere USB, con il layout US.
 - Il lease DHCP non viene rinnovato; i router domestici di solito lo concedono per almeno un giorno.
 - Verificato in QEMU con OVMF su schede emulate Intel e1000e e virtio-net: client ufficiale `openai`, streaming, riuso della cache tra i turni e un prompt di 4.000 token, a 20-21 token/s su quattro core. Su un portatile reale, un Dell con Ethernet Intel in una rete domestica, l'immagine ha preso l'indirizzo via DHCP e ha servito a un altro PC della LAN ping, elenco dei modelli, risposte intere e in streaming, la conversazione su più turni del client `openai` con riuso della cache e un prompt di 4.000 token.
+
+##### Impostazioni del firmware per la rete
+
+Il server usa il driver Ethernet che il firmware UEFI del PC carica per l'avvio da rete. La maggior parte delle macchine lo carica già; quando lo schermo segnala che non c'è un'interfaccia Ethernet, va attivato nel setup del firmware (di solito F2 o Canc all'accensione). I nomi dei menu cambiano da un produttore all'altro; questi sono i più comuni:
+
+| Produttore | Dove cercare |
+| --- | --- |
+| Dell | System Configuration › Integrated NIC: *Enabled w/PXE*; sui modelli recenti anche *UEFI Network Stack* |
+| Lenovo ThinkPad | Config › Network › *UEFI IPv4 Network Stack*: Enabled |
+| HP | Advanced › Boot Options › *Network (PXE) Boot*; Advanced › Built-In Device Options › *Embedded LAN Controller* |
+| Schede madri ASUS, MSI, Gigabyte | Advanced › *Network Stack* (o Network Stack Configuration): Enabled, con *IPv4 PXE Support* |
+
+Controlla anche che la macchina si avvii in modalità UEFI (CSM o Legacy disattivato) con Secure Boot disattivato, e disattiva *Fast Boot* se l'interfaccia ancora non compare: alcuni firmware saltano il driver di rete per avviarsi prima. Collega il cavo prima di accendere. Per la voce chat la rete non serve.
 
 ### Prestazioni
 

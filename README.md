@@ -193,11 +193,24 @@ The second entry of the `build/lfm3/pithos-core.iso` menu boots a kernel that ke
 
 `tokens=`, `context=`, `threads=` and `keymap=` work as in the [table above](#boot-options-and-limits); `tokens=` is the default answer length.
 
-- It needs a UEFI boot with Secure Boot disabled and wired Ethernet with a firmware driver, which most onboard Intel and Realtek controllers have. If the screen says that the firmware exposes no Ethernet interface, enable "Network Stack" or "PXE" in the firmware setup. Wi-Fi is not supported.
+- It needs a UEFI boot with Secure Boot disabled and wired Ethernet with a firmware driver, which most onboard Intel and Realtek controllers have. If the screen says that the firmware exposes no Ethernet interface, enable the network driver in the firmware setup, as [described below](#firmware-settings-for-the-network). Wi-Fi is not supported.
 - Booted in BIOS mode, or without a network, the image falls back to the local chat.
 - The keyboard is read through the firmware, so USB keyboards work too, with the US layout.
 - The DHCP lease is not renewed; home routers usually grant at least a day.
 - Verified in QEMU with OVMF on emulated Intel e1000e and virtio-net cards: the official `openai` client, streaming, multi-turn cache reuse and a 4,000-token prompt, at 20-21 tokens/s on four cores. On a real laptop, a Dell with Intel Ethernet on a home network, the image took its address by DHCP and served ping, the model list, whole and streamed answers, the `openai` client's multi-turn conversation with cache reuse and a 4,000-token prompt to another PC on the LAN.
+
+##### Firmware settings for the network
+
+The server uses the Ethernet driver that the PC's UEFI firmware loads for network boot. Most machines load it by default; when the screen reports no Ethernet interface, enable it in the firmware setup (usually F2 or Del at power-on). The menu names differ between vendors; these are the usual ones:
+
+| Vendor | Where to look |
+| --- | --- |
+| Dell | System Configuration › Integrated NIC: *Enabled w/PXE*; on recent models also *UEFI Network Stack* |
+| Lenovo ThinkPad | Config › Network › *UEFI IPv4 Network Stack*: Enabled |
+| HP | Advanced › Boot Options › *Network (PXE) Boot*; Advanced › Built-In Device Options › *Embedded LAN Controller* |
+| ASUS, MSI, Gigabyte boards | Advanced › *Network Stack* (or Network Stack Configuration): Enabled, with *IPv4 PXE Support* |
+
+Also check that the machine boots in UEFI mode (CSM or Legacy off) with Secure Boot disabled, and turn off *Fast Boot* if the interface still does not appear: some firmwares skip the network driver to start faster. Connect the cable before switching on. The network is not needed for the chat entry.
 
 ### Performance
 
