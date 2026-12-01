@@ -147,7 +147,7 @@ La console mostra il marchio di Pithos, il modello, la conversazione con a capo 
 
 ### Server API compatibile con OpenAI
 
-L'eseguibile Linux e un'immagine dedicata di Pithos CORE servono LFM3 con un'API HTTP compatibile con quella di OpenAI, scritta in assembly come il resto: `POST /v1/chat/completions`, in streaming o no, e `GET /v1/models`. I client esistenti funzionano senza modifiche: il pacchetto Python ufficiale `openai`, curl e le interfacce di chat che accettano un indirizzo personalizzato.
+L'eseguibile Linux di LFM3 e la voce server API dell'immagine LFM3 servono il modello con un'API HTTP compatibile con quella di OpenAI, scritta in assembly come il resto: `POST /v1/chat/completions`, in streaming o no, e `GET /v1/models`. I client esistenti funzionano senza modifiche: il pacchetto Python ufficiale `openai`, curl e le interfacce di chat che accettano un indirizzo personalizzato. Il server è disponibile solo per LFM3; eseguibile e immagine di LFM2.5-350M offrono la chat.
 
 ~~~sh
 ./build/lfm3/lfm3-next weights/LFM3-1.7B-Q4_K_M.gguf --server
@@ -322,7 +322,7 @@ python3 os/run.py --iso build/lfm-os.iso --uefi --display gtk
 python3 os/run.py --iso build/lfm-os.iso --uefi --usb --display gtk
 ~~~
 
-`build/lfm-os.iso` e un'immagine ibrida GRUB, circa 729 MB, contenente kernel, tokenizer e checkpoint BF16 invariato. Puo essere scritta come immagine raw su una chiavetta per avviare una macchina x86-64 compatibile BIOS o UEFI. La procedura di build crea soltanto il file ISO e non scrive su dispositivi fisici. GRUB legge i dati dal supporto e li consegna al kernel; dopo il boot il kernel lavora interamente in RAM e non accede al filesystem.
+`build/lfm-os.iso` avvia direttamente la chat, con la stessa schermata Pithos e la stessa barra di caricamento dell'immagine LFM3 ma senza menu: il server API non è disponibile per LFM2.5. È un'immagine ibrida GRUB, circa 729 MB, contenente kernel, tokenizer e checkpoint BF16 invariato. Puo essere scritta come immagine raw su una chiavetta per avviare una macchina x86-64 compatibile BIOS o UEFI. La procedura di build crea soltanto il file ISO e non scrive su dispositivi fisici. GRUB legge i dati dal supporto e li consegna al kernel; dopo il boot il kernel lavora interamente in RAM e non accede al filesystem.
 
 L'immagine avvia la chat con 512 token per risposta, contesto 4.096 e un massimo di sei CPU attive. I parametri sono incorporati in `grub.cfg`; il launcher consente di cambiare CPU e RAM virtuali, ma rifiuta parametri del kernel che non potrebbero modificare l'immagine. Per un'immagine con limiti differenti:
 

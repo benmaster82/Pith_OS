@@ -147,7 +147,7 @@ The console shows the Pithos mark, the model, the conversation with word wrappin
 
 ### OpenAI-compatible API server
 
-The Linux executable and a dedicated Pithos CORE image serve LFM3 through an OpenAI-compatible HTTP API, written in assembly like the rest: `POST /v1/chat/completions`, streamed or not, and `GET /v1/models`. Existing clients work unchanged: the official `openai` Python package, curl and chat front ends that accept a custom base URL.
+The LFM3 Linux executable and the API server entry of the LFM3 image serve the model through an OpenAI-compatible HTTP API, written in assembly like the rest: `POST /v1/chat/completions`, streamed or not, and `GET /v1/models`. Existing clients work unchanged: the official `openai` Python package, curl and chat front ends that accept a custom base URL. The server is available for LFM3 only; the LFM2.5-350M executable and image offer the chat.
 
 ~~~sh
 ./build/lfm3/lfm3-next weights/LFM3-1.7B-Q4_K_M.gguf --server
@@ -322,7 +322,7 @@ python3 os/run.py --iso build/lfm-os.iso --uefi --display gtk
 python3 os/run.py --iso build/lfm-os.iso --uefi --usb --display gtk
 ~~~
 
-`build/lfm-os.iso` is a hybrid GRUB image of about 729 MB holding the kernel, the tokenizer and the unchanged BF16 checkpoint. It can be written raw to a USB stick to boot an x86-64 machine with BIOS or UEFI. The build only creates the ISO file and never writes to physical devices. GRUB reads the data from the medium and hands it to the kernel; after boot the kernel works entirely in RAM and does not access the filesystem.
+`build/lfm-os.iso` boots straight into the chat, with the same Pithos screen and loading bar as the LFM3 image but no menu: the API server is not available for LFM2.5. It is a hybrid GRUB image of about 729 MB holding the kernel, the tokenizer and the unchanged BF16 checkpoint. It can be written raw to a USB stick to boot an x86-64 machine with BIOS or UEFI. The build only creates the ISO file and never writes to physical devices. GRUB reads the data from the medium and hands it to the kernel; after boot the kernel works entirely in RAM and does not access the filesystem.
 
 The image starts the chat with 512 tokens per answer, a 4,096-position context and at most six active CPUs. The parameters are embedded in `grub.cfg`; the launcher can change virtual CPUs and RAM but rejects kernel parameters that could not change the image. For an image with different limits:
 
